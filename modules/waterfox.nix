@@ -1,7 +1,5 @@
-# NixOS module: `programs.waterfox.enable = true;`
-#
-# The package is built against the nixpkgs of the evaluated system (callPackage
-# below), so enabling the module does not pull in a second copy of nixpkgs.
+# NixOS module: programs.waterfox.enable = true;
+# Uses the system nixpkgs: no second copy of nixpkgs.
 {
   config,
   lib,
@@ -15,11 +13,10 @@ let
   policyFormat = pkgs.formats.json { };
 
   organisationInfo = ''
-    When this option is in use, Waterfox will inform you that "your browser
-    is managed by your organisation". That message appears because NixOS
-    installs what you have declared here such that it cannot be overridden
-    through the user interface. It does not mean that someone else has been
-    given control of your browser, unless of course they also control your
+    With this option Waterfox says "your browser is managed by your
+    organisation". The message appears because NixOS installs the values you
+    declare here and the user interface cannot change them. It does not mean
+    that someone else controls your browser, unless they also control your
     NixOS configuration.
   '';
 in
@@ -32,8 +29,8 @@ in
       default = pkgs.callPackage ../packages/waterfox/package.nix { };
       defaultText = lib.literalMD "the `waterfox` package from this flake";
       description = ''
-        The Waterfox package to use. Builds against the nixpkgs of the
-        evaluated system by default.
+        The Waterfox package to use. By default it is built with the nixpkgs of
+        the evaluated system.
       '';
       relatedPackages = [ "waterfox" ];
     };
@@ -42,13 +39,13 @@ in
       type = lib.types.package;
       visible = false;
       readOnly = true;
-      description = "Resulting customized Waterfox package.";
+      description = "Waterfox package with the policies and preferences applied.";
     };
 
     wrapperConfig = lib.mkOption {
       type = lib.types.attrs;
       default = { };
-      description = "Arguments passed to the Firefox wrapper (`pkgs.wrapFirefox`).";
+      description = "Arguments for the Firefox wrapper (`pkgs.wrapFirefox`).";
     };
 
     policies = lib.mkOption {
@@ -58,8 +55,7 @@ in
         Group policies to install (`distribution/policies.json`).
 
         See [Mozilla's documentation](https://firefox-admin-docs.mozilla.org/reference/policies/)
-        for the available options. This can be used to install extensions
-        declaratively, check the `ExtensionSettings` policy.
+        for the list of policies. Use `ExtensionSettings` to install extensions.
 
         ${organisationInfo}
       '';
@@ -97,10 +93,10 @@ in
       description = ''
         The status of `programs.waterfox.preferences`:
 
-        - `"default"`: preferences appear as default;
-        - `"locked"`: preferences appear as default and cannot be changed;
-        - `"user"`: preferences appear as changed;
-        - `"clear"`: value has no effect, reset to defaults on each start.
+        - `"default"`: they look like default values;
+        - `"locked"`: they look like default values and cannot be changed;
+        - `"user"`: they look like values changed by the user;
+        - `"clear"`: they have no effect and reset at each start.
       '';
     };
   };
@@ -110,7 +106,7 @@ in
 
     programs.waterfox.finalPackage = cfg.package.override {
       extraPolicies = {
-        # The binary is managed by Nix: never let it update itself.
+        # Nix manages the binary: no self-update.
         DisableAppUpdate = true;
 
         Preferences = lib.mapAttrs (_: value: {

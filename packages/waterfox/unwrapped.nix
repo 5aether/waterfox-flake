@@ -1,8 +1,5 @@
-# Waterfox — upstream Linux x86_64 binary release, patched to run on NixOS.
-#
-# There is no FHS environment here: every bundled ELF gets proper RPATHs via
-# autoPatchelfHook, so the browser links against the same GTK/GL/Vulkan/VA-API
-# libraries as the rest of the system (hardware acceleration included).
+# Waterfox: upstream x86_64 binary, patched for NixOS.
+# No FHS: autoPatchelfHook sets the RPATHs.
 {
   lib,
   stdenv,
@@ -22,14 +19,11 @@
 }:
 
 let
-  # ---------------------------------------------------------------- upstream
-  # Everything version/URL related lives here: bumping a release means touching
-  # `version` and `sha512` only.
+  # The update workflow changes version and hash.
   version = "6.7.10";
   platform = "Linux_x86_64";
 
   pname = "waterfox-bin-unwrapped";
-  # --------------------------------------------------------------------------
 
   baseUrl = "https://cdn.waterfox.com/waterfox/releases";
 in
@@ -38,7 +32,7 @@ stdenv.mkDerivation {
 
   src = fetchurl {
     url = "${baseUrl}/${version}/${platform}/waterfox-${version}.tar.bz2";
-    sha512 = "18a240ded5c17fe5297747186e55ae8afc9eb7d44c28a1478795962ce239523bda23303d7c2e808d32ddfea350620686c310ecaabc9f4fed1e73e525607cf00d";
+    hash = "sha256-4isA7CxStT2NgnkUcqDn02yC7o74j3qmwRJXdFOqrrc=";
   };
 
   strictDeps = true;
@@ -46,13 +40,11 @@ stdenv.mkDerivation {
   nativeBuildInputs = [
     wrapGAppsHook3
     autoPatchelfHook
-    # Mozilla builds are post-processed with "relrhack"; the regular patchelf
-    # clobbers their sections and the browser crashes on startup.
+    # Mozilla uses relrhack: normal patchelf breaks the build.
     patchelfUnstable
   ];
 
-  # Only the libraries that are *not* shipped in the tarball are needed to
-  # satisfy the ELF dependencies; everything else is bundled (libxul, NSS, …).
+  # Only the libraries the tarball does not ship.
   buildInputs = [
     gtk3
     adwaita-icon-theme
@@ -61,14 +53,14 @@ stdenv.mkDerivation {
     libxtst
   ];
 
-  # Loaded at runtime through dlopen(), so they are not ELF dependencies.
+  # Loaded with dlopen(), so not ELF dependencies.
   runtimeDependencies = [
     curl
     libva.out
     pciutils
   ];
 
-  # PipeWire: screen sharing / WebRTC capture under Wayland.
+  # PipeWire: screen sharing on Wayland.
   appendRunpaths = [ "${pipewire}/lib" ];
 
   patchelfFlags = [ "--no-clobber-old-sections" ];
@@ -79,12 +71,10 @@ stdenv.mkDerivation {
     mkdir -p "$out/lib/waterfox-${version}" "$out/bin" "$out/share/icons/hicolor"
     cp -r . "$out/lib/waterfox-${version}"
 
-    # The launcher resolves libxul.so relative to /proc/self/exe.
+    # The launcher finds libxul.so from /proc/self/exe.
     ln -s "$out/lib/waterfox-${version}/waterfox" "$out/bin/waterfox"
 
-    # Expose the icons shipped inside the tarball so the desktop file created by
-    # the wrapper can find them ($out/share/icons makes the wrapper link this
-    # tree instead of guessing paths).
+    # Icons for the desktop entry.
     for icon in "$out"/lib/waterfox-${version}/browser/chrome/icons/default/default*.png; do
       res="$(basename "$icon" .png)"
       res="''${res#default}"
@@ -95,14 +85,14 @@ stdenv.mkDerivation {
   '';
 
   passthru = {
-    # Consumed by pkgs.wrapFirefox (see ./package.nix).
+    # Used by pkgs.wrapFirefox.
     binaryName = "waterfox";
     applicationName = "Waterfox";
     libName = "waterfox-${version}";
     inherit version;
 
-    # Optional browser features the wrapper wires up.
-    withFFmpeg = true; # H.264 / AAC (system ffmpeg, dlopen'ed by Gecko)
+    # Features the wrapper turns on.
+    withFFmpeg = true; # H.264 / AAC
     withGSSAPI = true;
     withALSA = true;
     withPipewire = true;

@@ -1,0 +1,169 @@
+# Checks every day for a new Waterfox release.
+# If there is one, it checks the libraries and opens a PR with the new version
+# and sha256.
+# The time is UTC: 09:00 UTC is 10:00 or 11:00 in Italy.
+name: Update Waterfox
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-waterfox
+  cancel-in-progress: false
+
+env:
+  BASE_URL: https://cdn.waterfox.com/waterfox/releases
+  PLATFORM: Linux_x86_64
+  FILE: packages/waterfox/unwrapped.nix
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      update: ${{ steps.version.outputs.update }}
+      old: ${{ steps.version.outputs.old }}
+      version: ${{ steps.version.outputs.version }}
+      hash: ${{ steps.deps.outputs.hash }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Find the latest version
+        id: version
+        run: |
+          set -euo pipefail
+          old=$(sed -n 's/^  version = "\(.*\)";/\1/p' "$FILE")
+          latest=$(curl -fsSL https://api.github.com/repos/BrowserWorks/Waterfox/releases/latest \
+            | jq -r .tag_name)
+          echo "in the repo: $old"
+          echo "on GitHub: $latest"
+
+          # The CDN must have the Linux tarball for this version.
+          url="$BASE_URL/$latest/$PLATFORM/waterfox-$latest.tar.bz2"
+          if ! curl -fsI "$url" > /dev/null; then
+            echo "::error::no tarball at $url"
+            exit 1
+          fi
+
+          {
+            echo "old=$old"
+            echo "version=$latest"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ "$old" = "$latest" ]; then
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date."
+          else
+            echo "update=true" >> "$GITHUB_OUTPUT"
+            echo "New version: $latest"
+          fi
+
+      - name: Check the libraries
+        id: deps
+        if: steps.version.outputs.update == 'true'
+        env:
+          OLD: ${{ steps.version.outputs.old }}
+          NEW: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+
+          for v in "$OLD" "$NEW"; do
+            curl -fsSL -o "$v.tar.bz2" "$BASE_URL/$v/$PLATFORM/waterfox-$v.tar.bz2"
+            mkdir -p "x/$v"
+            tar -xjf "$v.tar.bz2" -C "x/$v"
+          done
+
+          # Every library the bundled ELF files need.
+          needed() {
+            find "$1" -type f -print0 \
+              | xargs -0 -r -n 40 readelf -d 2>/dev/null \
+              | sed -n "s/.*(NEEDED).*\[\(.*\)\]/\1/p" \
+              | sort -u
+            true
+          }
+
+          needed "x/$OLD" > old.txt
+          needed "x/$NEW" > new.txt
+          comm -13 old.txt new.txt > added.txt
+          comm -23 old.txt new.txt > removed.txt
+
+          hash="sha256-$(openssl dgst -sha256 -binary "$NEW.tar.bz2" | base64 -w0)"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Waterfox $OLD -> $NEW"
+            echo
+            echo "- sha256: \`$hash\`"
+            echo "- needed libraries: $(wc -l < new.txt) in the new release"
+            echo
+            if [ -s added.txt ]; then
+              echo "### New libraries (check buildInputs)"
+              echo '```'
+              cat added.txt
+              echo '```'
+            else
+              echo "No new library. The dependencies are the same."
+            fi
+            if [ -s removed.txt ]; then
+              echo "### Libraries no longer needed"
+              echo '```'
+              cat removed.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -s added.txt ]; then
+            echo "::error::the new release needs libraries that the package does not list"
+            exit 1
+          fi
+
+  pull-request:
+    needs: check
+    if: needs.check.outputs.update == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Set version and hash
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          HASH: ${{ needs.check.outputs.hash }}
+        run: |
+          set -euo pipefail
+          sed -i "s|^  version = \".*\";|  version = \"$VERSION\";|" "$FILE"
+          sed -i "s|^    hash = \".*\";|    hash = \"$HASH\";|" "$FILE"
+          git diff
+
+      - name: Build
+        run: nix build .#waterfox --no-link -L
+
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: update/waterfox-${{ needs.check.outputs.version }}
+          add-paths: packages/waterfox/unwrapped.nix
+          title: "waterfox: ${{ needs.check.outputs.old }} -> ${{ needs.check.outputs.version }}"
+          commit-message: |
+            waterfox: ${{ needs.check.outputs.old }} -> ${{ needs.check.outputs.version }}
+
+            New upstream binary release.
+          body: |
+            New upstream release: **${{ needs.check.outputs.version }}** (from ${{ needs.check.outputs.old }}).
+
+            - sha256: `${{ needs.check.outputs.hash }}`
+            - The needed libraries are the same as in ${{ needs.check.outputs.old }} (checked with `readelf`).
+            - `nix build .#waterfox` passed.
+
+            Release notes: https://github.com/BrowserWorks/Waterfox/releases/tag/${{ needs.check.outputs.version }}
