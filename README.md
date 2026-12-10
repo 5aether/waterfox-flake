@@ -117,5 +117,5 @@ The result of `package` with the policies and preferences applied. This is what 
 ## Notes
 
 - Only `x86_64-linux`.
-- Auto-update is off. A GitHub Action checks every day at 09:00 UTC and opens a pull request with the new version and sha256. It opens the pull request only if the needed libraries are the same and the build passes.
+- Auto-update is off. A GitHub Action checks every day at 09:00 UTC. When there is a new Waterfox, it opens a pull request with the new version and sha256. If the release needs new libraries, the Action adds them to `buildInputs` (the map is `.github/scripts/libs.txt`). The pull request lists the changes and says when the build failed.
 - License: MPL-2.0.
