@@ -21,7 +21,22 @@
 let
   # The update workflow changes version and hash.
   version = "6.7.10";
-  platform = "Linux_x86_64";
+
+  sources = {
+    x86_64-linux = {
+      platform = "Linux_x86_64";
+      hash = "sha256-4isA7CxStT2NgnkUcqDn02yC7o74j3qmwRJXdFOqrrc=";
+    };
+
+    aarch64-linux = {
+      platform = "Linux_aarch64";
+      hash = "sha256-7hzW50YEIXRyyMVYge+9ORXWk5ftkHnlspVI3tCufTY=";
+    };
+  };
+
+  sourceInfo = 
+    sources.${stdenv.hostPlatform.system}
+      or (throw "unsupported platform: ${stdenv.hostPlatform.system}");
 
   pname = "waterfox-bin-unwrapped";
 
@@ -31,8 +46,8 @@ stdenv.mkDerivation {
   inherit pname version;
 
   src = fetchurl {
-    url = "${baseUrl}/${version}/${platform}/waterfox-${version}.tar.bz2";
-    hash = "sha256-4isA7CxStT2NgnkUcqDn02yC7o74j3qmwRJXdFOqrrc=";
+    url = "${baseUrl}/${version}/${sourceInfo.platform}/waterfox-${version}.tar.bz2";
+    hash = sourceInfo.hash;
   };
 
   strictDeps = true;
@@ -107,7 +122,7 @@ stdenv.mkDerivation {
     changelog = "https://github.com/BrowserWorks/Waterfox/releases";
     license = lib.licenses.mpl20;
     sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
-    platforms = [ "x86_64-linux" ];
+    platforms = ["x86_64-linux" "aarch64-linux"];
     mainProgram = "waterfox";
     hydraPlatforms = [ ];
   };
