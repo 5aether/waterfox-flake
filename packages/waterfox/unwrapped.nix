@@ -20,7 +20,7 @@
 
 let
   # The update workflow changes version and hash.
-  version = "6.7.10";
+  version = "6.7.11";
 
   sources = {
     x86_64-linux = {
